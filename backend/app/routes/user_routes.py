@@ -6,7 +6,6 @@ import threading
 from functools import partial
 from html import escape
 
-import spotipy
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy import func, select
@@ -248,7 +247,7 @@ def callback(request: Request, db: Session = Depends(get_db)):
             )
 
         access_token = token_info["access_token"]
-        sp = spotipy.Spotify(auth=access_token)
+        sp = get_spotify_client(access_token)
         user = sp.current_user()
         save_user_session(db, user["id"], token_info=token_info)
     except Exception:
@@ -652,7 +651,7 @@ def sync_history(request: Request, db: Session = Depends(get_db)):
         request, namespace="spotify_sync", user_id=user_id, limit=10, window_seconds=60
     )
 
-    sp = spotipy.Spotify(auth=token)
+    sp = get_spotify_client(token)
     checkpoint = (
         db.query(func.max(ListeningHistory.played_at))
         .filter(ListeningHistory.user_id == user_id)
