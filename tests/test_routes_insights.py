@@ -69,8 +69,9 @@ def _history(db, user_id: str, song: Song, played_at: datetime):
 def test_taste_timeline_returns_monthly_data(client_factory, db_session):
     db_session.add(_session("u1"))
     s = _song(db_session, artist_name="Timeline Artist", title="Timeline Track", genre="indie")
-    _history(db_session, "u1", s, datetime(2026, 4, 15, 10, 0))
-    _history(db_session, "u1", s, datetime(2026, 5, 10, 10, 0))
+    # Relative to now: the endpoint only looks back `months` months.
+    _history(db_session, "u1", s, utcnow_naive() - timedelta(days=60))
+    _history(db_session, "u1", s, utcnow_naive() - timedelta(days=20))
     db_session.commit()
 
     client = client_factory(insights_routes.router)
