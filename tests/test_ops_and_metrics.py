@@ -149,3 +149,13 @@ def test_sync_all_continues_after_user_db_error(monkeypatch, client_factory, db_
     assert response.status_code == 200
     assert response.json()["synced"] == 1
     assert response.json()["failed"] == 1
+
+
+def test_cron_endpoints_reject_missing_or_wrong_secret(monkeypatch, client_factory):
+    monkeypatch.setattr("backend.app.config.settings.CRON_SECRET", "test-secret")
+    client = client_factory(ops_routes.router)
+
+    assert client.post("/ops/sync-all").status_code == 401
+    assert client.post("/ops/sync-all", headers={"X-Cron-Secret": "wrong"}).status_code == 401
+    assert client.get("/ops/metrics", headers={"X-Cron-Secret": "test-secre"}).status_code == 401
+    assert client.get("/ops/metrics", headers={"X-Cron-Secret": "test-secret"}).status_code == 200

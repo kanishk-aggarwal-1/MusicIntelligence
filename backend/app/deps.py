@@ -4,6 +4,8 @@ Centralizes the auth preamble that every protected endpoint repeated:
 load the request's session and reject with 401 when no user is logged in.
 """
 
+import secrets
+
 from fastapi import HTTPException, Request
 from sqlalchemy.orm import Session
 
@@ -31,5 +33,6 @@ def require_user_id(db: Session, request: Request) -> str:
 def require_cron_secret(request: Request) -> None:
     """Reject the request with 401 unless it carries the configured cron secret."""
     expected = settings.CRON_SECRET or ""
-    if not expected or request.headers.get("X-Cron-Secret", "") != expected:
+    provided = request.headers.get("X-Cron-Secret", "")
+    if not expected or not secrets.compare_digest(provided.encode(), expected.encode()):
         raise HTTPException(status_code=401, detail="Missing or invalid cron secret")
