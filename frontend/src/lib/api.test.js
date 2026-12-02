@@ -54,6 +54,25 @@ describe('api request layer', () => {
     })
   })
 
+  it('keeps the status when an error response is not JSON', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 502,
+      text: async () => '<html><body>Bad Gateway</body></html>',
+    })
+    await expect(api.get('/x')).rejects.toMatchObject({ status: 502, message: 'HTTP 502' })
+  })
+
+  it('dispatches auth-expired on a 401 with a non-JSON body', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      text: async () => '<html>Unauthorized</html>',
+    })
+    await expect(api.get('/x')).rejects.toMatchObject({ status: 401 })
+    expect(authEvents).toHaveLength(1)
+  })
+
   it('dispatches auth-expired on a plain 401', async () => {
     mockFetchOnce({ ok: false, status: 401, body: { detail: 'User not logged in' } })
     await expect(api.get('/x')).rejects.toBeTruthy()

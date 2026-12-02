@@ -18,7 +18,18 @@ async function request(path, options = {}) {
   })
 
   const text = await res.text()
-  const data = text ? JSON.parse(text) : null
+  let data = null
+  if (text) {
+    try {
+      data = JSON.parse(text)
+    } catch {
+      // Proxies (e.g. Render's 502 page during a restart) can return HTML.
+      // Error responses fall through so they still carry `status`.
+      if (res.ok) {
+        throw Object.assign(new Error('Invalid response from server'), { status: res.status })
+      }
+    }
+  }
 
   if (!res.ok) {
     const message = data?.message || data?.detail || `HTTP ${res.status}`
