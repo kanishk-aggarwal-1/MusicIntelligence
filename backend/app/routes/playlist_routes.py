@@ -57,7 +57,6 @@ from ..services.spotify_service import (
     create_playlist,
     get_missing_stored_playlist_scopes,
     get_spotify_client,
-    load_request_user_session,
     load_user_session,
     resolve_track_id,
 )
@@ -927,10 +926,10 @@ def generate(payload: PlaylistGeneratePayload, request: Request, db: Session = D
         payload.min_known_ratio,
     )
 
-    session = load_request_user_session(db, request)
-    user_id = session.get("user_id")
+    session = require_user_session(db, request)
+    user_id = session["user_id"]
     token = session.get("token")
-    if not token or not user_id:
+    if not token:
         logger.info("playlist.generate.unauthorized")
         raise HTTPException(status_code=401, detail="User not logged in")
     require_capability(user_id, "create_spotify_playlists", spotify_connected=bool(token))
