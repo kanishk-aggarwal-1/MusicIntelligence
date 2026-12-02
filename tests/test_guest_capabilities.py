@@ -39,6 +39,21 @@ def test_demo_session_exposes_read_only_capabilities(client_factory, db_session)
     assert payload["capabilities"]["create_spotify_playlists"] is False
 
 
+def test_demo_logout_keeps_shared_demo_session(client_factory, db_session):
+    db_session.add(_demo_session())
+    db_session.commit()
+    client = client_factory(user_routes.router)
+
+    response = client.post("/user/logout", headers={"X-User-Id": settings.DEMO_USER_ID})
+
+    assert response.status_code == 200
+    assert response.json()["deleted_sessions"] == 0
+    assert db_session.query(UserSession).filter_by(user_id=settings.DEMO_USER_ID).count() == 1
+    # Another guest visitor is still signed in.
+    other = client.get("/user/session", headers={"X-User-Id": settings.DEMO_USER_ID})
+    assert other.json()["is_demo"] is True
+
+
 @pytest.mark.parametrize(
     ("method", "path", "json_body"),
     [

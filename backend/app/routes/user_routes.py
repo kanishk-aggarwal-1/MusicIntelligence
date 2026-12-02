@@ -13,7 +13,7 @@ from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from ..authz import capabilities_for, require_capability
+from ..authz import capabilities_for, is_demo_user, require_capability
 from ..config import settings
 from ..database import engine as _db_engine
 from ..database import get_db
@@ -627,7 +627,10 @@ def logout(request: Request, db: Session = Depends(get_db)):
     # so any still-valid signed cookie is dead the moment the row is gone. This is
     # effectively "log out everywhere" (one session row per user). Users revoke the
     # Spotify grant itself from their Spotify account page.
-    deleted = clear_user_session(db, requested_user_id) if requested_user_id else 0
+    # The demo account's session row is shared by every guest visitor, so a
+    # demo logout only clears this browser's cookie.
+    should_clear = requested_user_id and not is_demo_user(requested_user_id)
+    deleted = clear_user_session(db, requested_user_id) if should_clear else 0
     response = JSONResponse({"message": "Logged out", "deleted_sessions": deleted})
     cookie_opts = get_session_cookie_options()
     response.delete_cookie(
