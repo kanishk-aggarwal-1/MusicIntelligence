@@ -117,6 +117,8 @@ def sync_all(request: Request, db: Session = Depends(get_db)):
         except Exception:
             failed += 1
             logger.exception("sync_all.failed user_id=%s", user_id)
+            # Clear the failed transaction so the next user's queries can run.
+            db.rollback()
 
     logger.info(
         "sync_all.done total=%s synced=%s skipped=%s failed=%s",

@@ -114,3 +114,38 @@ def test_rate_limit_uses_database_store(monkeypatch, testing_session_local):
         assert exc.status_code == 429
     else:
         raise AssertionError("Expected rate limit HTTPException")
+
+
+def test_sync_all_continues_after_user_db_error(monkeypatch, client_factory, db_session):
+    from backend.app.models.listening_history import ListeningHistory
+    from backend.app.models.user_session import UserSession
+    from backend.app.time_utils import utcnow_naive
+
+    db_session.add_all(
+        [UserSession(user_id=u, token="tok", token_info_json="{}") for u in ("u1", "u2")]
+    )
+    db_session.commit()
+
+    def _sync(db, user_id, tracks):
+        if user_id == "u1":
+            # A failed flush leaves the session needing a rollback.
+            played = utcnow_naive()
+            db.add_all(
+                [ListeningHistory(user_id="u1", song_id=1, played_at=played) for _ in range(2)]
+            )
+            db.flush()
+        return {"new_songs": 0, "new_history_rows": 0}
+
+    monkeypatch.setattr("backend.app.config.settings.CRON_SECRET", "test-secret")
+    monkeypatch.setattr(ops_routes, "load_user_session", lambda db, user_id: {"token": "tok"})
+    monkeypatch.setattr(ops_routes, "get_spotify_client", lambda token: object())
+    monkeypatch.setattr(ops_routes, "fetch_recent_tracks", lambda sp, **kwargs: [])
+    monkeypatch.setattr(ops_routes, "sync_listening_history", _sync)
+    monkeypatch.setattr(ops_routes, "enrich_artist_genres", lambda db, sp, **kwargs: None)
+    client = client_factory(ops_routes.router)
+
+    response = client.post("/ops/sync-all", headers={"X-Cron-Secret": "test-secret"})
+
+    assert response.status_code == 200
+    assert response.json()["synced"] == 1
+    assert response.json()["failed"] == 1
