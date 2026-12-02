@@ -9,7 +9,7 @@ from html import escape
 import spotipy
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from sqlalchemy import func
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -588,14 +588,10 @@ def delete_user_data(request: Request, db: Session = Depends(get_db)):
     _del(ListeningGoal, user_id=user_id)
     _del(RecommendationFeedback, user_id=user_id)
     _del(Job, user_id=user_id)
-    playlist_ids = [
-        row[0]
-        for row in db.query(GeneratedPlaylist.id).filter(GeneratedPlaylist.user_id == user_id).all()
-    ]
-    if playlist_ids:
-        db.query(GeneratedPlaylistTrack).filter(
-            GeneratedPlaylistTrack.generated_playlist_id.in_(playlist_ids)
-        ).delete(synchronize_session=False)
+    user_playlist_ids = select(GeneratedPlaylist.id).where(GeneratedPlaylist.user_id == user_id)
+    db.query(GeneratedPlaylistTrack).filter(
+        GeneratedPlaylistTrack.generated_playlist_id.in_(user_playlist_ids)
+    ).delete(synchronize_session=False)
     _del(GeneratedPlaylist, user_id=user_id)
     _del(UserSongPref, user_id=user_id)
     _del(PlaylistSchedule, user_id=user_id)
