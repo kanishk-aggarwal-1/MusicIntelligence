@@ -977,6 +977,11 @@ def dedup_apply(
                 {ListeningHistory.song_id: keep_id},
                 synchronize_session=False,
             )
+            # The moved rows now belong to keep_id, so later duplicates in this
+            # group must treat them as conflicts too.
+            keep_pairs.update(
+                (r.user_id, r.played_at) for r in dup_rows if r.id not in conflict_ids
+            )
 
             db.add(
                 DedupMergeLog(

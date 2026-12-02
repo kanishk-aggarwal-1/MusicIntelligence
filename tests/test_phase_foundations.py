@@ -366,6 +366,51 @@ def test_dedup_undo_restores_conflicting_history_row(client_factory, db_session)
     assert db_session.query(ListeningHistory).filter_by(user_id="user-1").count() == 2
 
 
+def test_dedup_apply_handles_conflicts_between_duplicates(client_factory, db_session):
+    db_session.add(_user_session("user-1"))
+    keep = _song_with_tag(
+        db_session, artist_name="Dup Artist", title="Same Song", tag_name="pop", spotify_id="dup-x"
+    )
+    dup_one = _song_with_tag(
+        db_session,
+        artist_name="Dup Artist",
+        title="Same Song (Live)",
+        tag_name="pop",
+        spotify_id="dup-y",
+    )
+    dup_two = _song_with_tag(
+        db_session,
+        artist_name="Dup Artist",
+        title="Same Song (Remastered)",
+        tag_name="pop",
+        spotify_id="dup-z",
+    )
+    # Both duplicates share a play time that the kept song does not have.
+    played_at = datetime(2026, 5, 1, 10, 0)
+    db_session.add_all(
+        [
+            ListeningHistory(
+                user_id="user-1", song_id=keep.id, played_at=datetime(2026, 5, 1, 9, 0)
+            ),
+            ListeningHistory(user_id="user-1", song_id=dup_one.id, played_at=played_at),
+            ListeningHistory(user_id="user-1", song_id=dup_two.id, played_at=played_at),
+        ]
+    )
+    db_session.commit()
+
+    client = client_factory(insights_routes.router)
+    applied = client.post("/insights/dedup-apply", headers={"X-User-Id": "user-1"})
+    assert applied.status_code == 200
+    rows = db_session.query(ListeningHistory).filter_by(user_id="user-1").all()
+    assert len(rows) == 2
+    assert {r.song_id for r in rows} == {keep.id}
+
+    batch_id = applied.json()["batch_id"]
+    undone = client.post(f"/insights/dedup-undo/{batch_id}", headers={"X-User-Id": "user-1"})
+    assert undone.status_code == 200
+    assert db_session.query(ListeningHistory).filter_by(user_id="user-1").count() == 3
+
+
 def test_playlist_preview_saves_history_without_mutating_songs(client_factory, db_session):
     db_session.add(_user_session("user-1"))
     known = _song_with_tag(
