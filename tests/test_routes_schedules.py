@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+from backend.app.models.listening_history import ListeningHistory
 from backend.app.models.playlist_schedule import PlaylistSchedule
 from backend.app.models.user_session import UserSession
 from backend.app.routes import ops_routes, playlist_routes
@@ -210,3 +211,44 @@ def test_cron_processes_due_schedules(monkeypatch, client_factory, db_session):
         "succeeded": 1,
         "failed": 0,
     }
+
+
+def test_cron_continues_after_schedule_db_error(monkeypatch, client_factory, db_session):
+    now = utcnow_naive()
+    db_session.add_all(
+        [
+            PlaylistSchedule(
+                user_id=user_id,
+                cadence="daily",
+                active=True,
+                next_run_at=now - timedelta(minutes=1),
+                created_at=now,
+            )
+            for user_id in ("u1", "u2")
+        ]
+    )
+    db_session.commit()
+
+    def _preview(db, user_id, payload):
+        if user_id == "u1":
+            # A failed flush leaves the session needing a rollback.
+            played = utcnow_naive()
+            db.add_all(
+                [ListeningHistory(user_id="u1", song_id=1, played_at=played) for _ in range(2)]
+            )
+            db.flush()
+        return {"generated_playlist": {"id": 5}}
+
+    monkeypatch.setattr("backend.app.config.settings.CRON_SECRET", "test-secret")
+    monkeypatch.setattr(playlist_routes, "_build_preview", _preview)
+    client = client_factory(ops_routes.router)
+
+    response = client.post("/ops/run-due-schedules", headers={"X-Cron-Secret": "test-secret"})
+
+    assert response.status_code == 200
+    assert response.json()["succeeded"] == 1
+    assert response.json()["failed"] == 1
+    db_session.expire_all()
+    for schedule in db_session.query(PlaylistSchedule).all():
+        assert schedule.running_since is None
+        assert schedule.next_run_at > now

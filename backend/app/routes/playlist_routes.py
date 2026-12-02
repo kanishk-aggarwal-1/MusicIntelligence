@@ -1055,6 +1055,9 @@ def _run_schedule(db: Session, schedule):
         generated_id = preview["generated_playlist"]["id"]
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"[:1000]
+        # A DB error leaves the session in a failed transaction; clear it
+        # before touching the schedule again so logging and mark_ran work.
+        db.rollback()
         logger.exception(
             "playlist.schedule.run_failed schedule_id=%s user_id=%s", schedule.id, schedule.user_id
         )
@@ -1069,7 +1072,14 @@ def process_all_due_schedules(db: Session, *, limit: int = 50) -> dict:
     succeeded = 0
     failed = 0
     for schedule in claimed:
-        generated_id = _run_schedule(db, schedule)
+        try:
+            generated_id = _run_schedule(db, schedule)
+        except Exception:
+            # mark_ran itself failed; keep going so one bad schedule doesn't
+            # leave the rest of the batch claimed until the stale timeout.
+            logger.exception("playlist.schedule.mark_failed schedule_id=%s", schedule.id)
+            db.rollback()
+            generated_id = None
         if generated_id is None:
             failed += 1
         else:
