@@ -43,6 +43,7 @@ class JobProgress:
             self.job.message = message
         if status is not None:
             self.job.status = status
+        self.job.updated_at = utcnow_naive()
         self.db.add(self.job)
         self.db.commit()
         self.db.refresh(self.job)
@@ -95,7 +96,7 @@ def get_job(db: Session, *, job_id: str, user_id: str | None = None) -> Job | No
     # ever updating the status.  The frontend polls this endpoint, so it will
     # receive "failed" on the next tick and clear the stuck UI.
     if job and job.status == "running":
-        anchor = job.started_at or job.created_at
+        anchor = job.updated_at or job.started_at or job.created_at
         if anchor and utcnow_naive() - anchor > STALE_RUNNING_JOB_AGE:
             job.status = "failed"
             job.error = "Server restarted while this job was running."
@@ -192,6 +193,7 @@ def run_job(job_id: str, handler: Callable[[Session, JobProgress], dict[str, Any
 
         job.status = "running"
         job.started_at = utcnow_naive()
+        job.updated_at = job.started_at
         job.message = job.message or "Running"
         db.add(job)
         db.commit()
@@ -208,6 +210,10 @@ def run_job(job_id: str, handler: Callable[[Session, JobProgress], dict[str, Any
             db.add(job)
             db.commit()
             record_job("cancelled", job.job_type)
+            return
+        if job.status == "failed":
+            # get_job already marked this job stale and told the client it
+            # failed; don't flip it to "succeeded" behind the client's back.
             return
 
         job.status = "succeeded"

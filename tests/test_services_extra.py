@@ -147,6 +147,47 @@ def test_run_job_records_failure(testing_session_local, db_session, monkeypatch)
     assert "simulated failure" in stored.error
 
 
+def test_get_job_keeps_long_running_job_with_recent_progress(db_session):
+    job = create_job(db_session, user_id="u1", job_type="history_import")
+    job.status = "running"
+    job.started_at = utcnow_naive() - timedelta(minutes=10)
+    job.updated_at = utcnow_naive() - timedelta(seconds=30)
+    db_session.commit()
+
+    assert get_job(db_session, job_id=job.id).status == "running"
+
+
+def test_get_job_fails_running_job_with_no_recent_progress(db_session):
+    job = create_job(db_session, user_id="u1", job_type="history_import")
+    job.status = "running"
+    job.started_at = utcnow_naive() - timedelta(minutes=10)
+    job.updated_at = utcnow_naive() - timedelta(minutes=5)
+    db_session.commit()
+
+    assert get_job(db_session, job_id=job.id).status == "failed"
+
+
+def test_run_job_does_not_overwrite_job_marked_failed(
+    testing_session_local, db_session, monkeypatch
+):
+    monkeypatch.setattr(job_service, "SessionLocal", testing_session_local)
+    job = create_job(db_session, user_id="u1", job_type="history_import")
+    db_session.commit()
+
+    def _handler(db, progress):
+        progress.update(current=1, total=2)
+        # Simulate get_job auto-failing the job while the worker is still busy.
+        progress.job.status = "failed"
+        db.commit()
+        return {"message": "done"}
+
+    run_job(job.id, _handler)
+    db_session.expire_all()
+    stored = get_job(db_session, job_id=job.id)
+    assert stored.status == "failed"
+    assert stored.updated_at is not None
+
+
 def test_get_job_without_user_id_filter(testing_session_local, db_session):
     job = create_job(db_session, user_id="u1", job_type="enrichment")
     db_session.commit()

@@ -19,3 +19,6 @@ class Job(Base):
     created_at = Column(DateTime, default=utcnow_naive, nullable=False, index=True)
     started_at = Column(DateTime)
     finished_at = Column(DateTime)
+    # Heartbeat: bumped on every progress update so stale detection measures
+    # time since the job last made progress, not time since it started.
+    updated_at = Column(DateTime)
